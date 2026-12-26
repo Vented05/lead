@@ -1,0 +1,141 @@
+name: Pack Swiftgram IPA (Linux)
+
+permissions:
+    contents: write
+    actions: read
+
+on:
+    workflow_dispatch:
+        inputs:
+            lead_run_id:
+                description: "GitHub Actions run ID containing lead-packages artifact"
+                required: false
+                default: "51941708925"
+                type: string
+            base_ipa_url:
+                description: "Direct URL to base Swiftgram IPA (keeps SwiftgramPro + helper dylibs)"
+                required: false
+                default: "https://github.com/mrdrvt99/Telegram/releases/download/swiftgram-13.5/Swiftgram_13.5_Lead_2.0.4.ipa"
+                type: string
+
+jobs:
+    pack:
+        runs-on: ubuntu-22.04
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install tools
+              run: |
+                set -euo pipefail
+                sudo apt-get update
+                sudo apt-get install -y --no-install-recommends curl python3 unzip zip binutils
+
+            - name: Download custom Lead.dylib artifact
+              env:
+                GH_TOKEN: ${{ github.token }}
+                RUN_ID: ${{ github.event.inputs.lead_run_id || '51941708925' }}
+              run: |
+                set -euo pipefail
+                mkdir -p lead-art
+                gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n lead-packages -D lead-art
+                ls -la lead-art
+                test -f lead-art/Lead.dylib
+
+            - name: Download base Swiftgram IPA
+              env:
+                BASE_URL: ${{ github.event.inputs.base_ipa_url || 'https://github.com/mrdrvt99/Telegram/releases/download/swiftgram-13.5/Swiftgram_13.5_Lead_2.0.4.ipa' }}
+              run: |
+                set -euo pipefail
+                curl --fail --location --silent --show-error --retry 3 -o base.ipa "$BASE_URL"
+                ls -lh base.ipa
+
+            - name: Inspect and swap Lead.dylib
+              run: |
+                set -euo pipefail
+                python3 -c "
+                import sys, zipfile
+                sys.path.insert(0, 'tools')
+                from inject_ipa import linked_dylibs, slices
+                new_d = bytearray(open('lead-art/Lead.dylib', 'rb').read())
+                print('New Lead.dylib slices:', len(slices(new_d)))
+                print('New Lead.dylib links:')
+                for dep in linked_dylibs(new_d):
+                    print(' ', dep)
+                    if not (dep.startswith('/usr/lib/') or dep.startswith('/System/')):
+                        sys.exit('ERROR: unexpected non-system dependency: ' + dep)
+                with zipfile.ZipFile('base.ipa') as z:
+                    old = [e for e in z.namelist() if e.endswith('/Frameworks/Lead.dylib')]
+                    print('Existing Lead.dylib entries:', old)
+                    if old:
+                        old_d = bytearray(z.read(old[0]))
+                        print('Old Lead.dylib slices:', len(slices(old_d)))
+                        print('Old Lead.dylib links:')
+                        for dep in linked_dylibs(old_d):
+                            print(' ', dep)
+                "
+
+                python3 tools/inject_ipa.py base.ipa \
+                  -o Swiftgram_13.5_Lead_Custom.ipa \
+                  --dylib lead-art/Lead.dylib \
+                  --remove Lead.dylib
+
+                ls -lh Swiftgram_13.5_Lead_Custom.ipa
+
+            - name: Verify final IPA linkage
+              run: |
+                set -euo pipefail
+                python3 -c "
+                import hashlib, re, sys, zipfile
+                sys.path.insert(0, 'tools')
+                from inject_ipa import linked_dylibs, slices
+                expected = hashlib.sha256(open('lead-art/Lead.dylib', 'rb').read()).hexdigest()
+                ipa = 'Swiftgram_13.5_Lead_Custom.ipa'
+                with zipfile.ZipFile(ipa) as z:
+                    entries = z.namelist()
+                    leads = [e for e in entries if re.match(r'Payload/[^/]+\.app/Frameworks/Lead\.dylib\$', e)]
+                    assert len(leads) == 1, f'Expected 1 Lead.dylib, found {leads}'
+                    actual = hashlib.sha256(z.read(leads[0])).hexdigest()
+                    assert actual == expected, 'Lead.dylib hash mismatch!'
+                    fw = sorted(e for e in entries if re.match(r'Payload/[^/]+\.app/Frameworks/[^/]+\.dylib\$', e))
+                    print('Bundled dylibs:', fw)
+                    for e in entries:
+                        parts = e.split('/')
+                        is_app = len(parts) == 3 and parts[1].endswith('.app') and parts[2] == parts[1][:-4]
+                        is_ext = len(parts) == 5 and parts[2] == 'PlugIns' and parts[3].endswith('.appex') and parts[4] == parts[3][:-6]
+                        if not (is_app or is_ext):
+                            continue
+                        data = z.read(e)
+                        count = sum(1 for n in linked_dylibs(data) if n.lower().endswith('/lead.dylib'))
+                        per_slice = count / max(1, len(slices(data)))
+                        print(f'  {e}: Lead linked {per_slice:g}x per slice')
+                        if is_app:
+                            assert per_slice == 1, f'App links Lead {per_slice}x!'
+                        elif is_ext:
+                            assert per_slice <= 1, f'{parts[3]} links Lead {per_slice}x!'
+                    # Confirm no banned class-enumeration symbols in Lead.dylib
+                    raw = open('lead-art/Lead.dylib', 'rb').read()
+                    for bad in (b'_objc_getClassList', b'_objc_copyClassList'):
+                        if bad in raw:
+                            print('WARNING: string found (check nm on macOS if symbol import):', bad.decode())
+                print('IPA verification passed!')
+                "
+
+            - name: Upload IPA artifact
+              uses: actions/upload-artifact@v4
+              with:
+                name: swiftgram-lead-custom-ipa
+                if-no-files-found: error
+                path: Swiftgram_13.5_Lead_Custom.ipa
+
+            - name: Publish GitHub Release
+              env:
+                GH_TOKEN: ${{ github.token }}
+              run: |
+                set -euo pipefail
+                TAG="swiftgram-13.5-lead-custom"
+                gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+                gh release create "$TAG" \
+                  --repo "$GITHUB_REPOSITORY" \
+                  --title "Swiftgram 13.5 + Custom Lead 2.0.4" \
+                  --notes "Swiftgram 13.5 (with SwiftgramPro + helper dylibs preserved) patched with custom Lead 2.0.4 (Phase 1: Swiftgram duplicate cleanup, Live Preview, floating Preview pill, and jump-back to Swiftgram Settings). Sign as usual without adding Lead.dylib again." \
+                  Swiftgram_13.5_Lead_Custom.ipa
