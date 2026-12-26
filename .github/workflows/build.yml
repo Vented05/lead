@@ -49,12 +49,12 @@ jobs:
                 #ifdef __cplusplus
                 extern "C" {
                 #endif
-                const char *rootfs_alloc(const char *path);
-                const char *jbroot_alloc(const char *path);
-                const char *jbrootat_alloc(int fd, const char *path);
+                const char * _Nullable rootfs_alloc(const char * _Nullable path);
+                const char * _Nullable jbroot_alloc(const char * _Nullable path);
+                const char * _Nullable jbrootat_alloc(int fd, const char * _Nullable path);
                 unsigned long long jbrand(void);
-                const char *jbroot(const char *path);
-                const char *rootfs(const char *path);
+                const char * _Nullable jbroot(const char * _Nullable path);
+                const char * _Nullable rootfs(const char * _Nullable path);
                 #ifdef __cplusplus
                 }
                 #endif
