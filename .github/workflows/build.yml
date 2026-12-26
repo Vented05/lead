@@ -12,40 +12,74 @@ on:
             runner:
                 description: "GitHub macOS runner label"
                 required: false
-                default: "xcode-27"
+                default: "macos-15-intel"
                 type: choice
                 options:
-                    - xcode-27
                     - macos-15-intel
+                    - xcode-27
                     - macos-15
                     - macos-latest
 
 jobs:
     build:
-        runs-on: ${{ github.event.inputs.runner || 'xcode-27' }}
+        runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
         steps:
             - uses: actions/checkout@v4
 
-            - name: Set up Theos
-              uses: waruhachi/theos-action@v2.4.6
-              with:
-                theos-src: 'waruhachi/theos'
-                theos-branch: 'main'
-                sdks-src: 'waruhachi/sdks'
-                sdks-branch: 'main'
+            - name: Set up Theos and iOS 16.5 SDK
+              shell: bash
+              run: |
+                set -euo pipefail
+                THEOS_DIR="$RUNNER_TEMP/theos"
+                git clone --quiet --depth=1 --recursive https://github.com/theos/theos.git "$THEOS_DIR"
 
-            # tools/package_variants.sh builds the rootless and RootHide debs with it.
-            - name: Install dpkg
-              run: brew install dpkg
+                SDK_REPO="$RUNNER_TEMP/sdks"
+                git clone --quiet --depth=1 -n --filter=tree:0 https://github.com/theos/sdks.git "$SDK_REPO"
+                git -C "$SDK_REPO" sparse-checkout set --no-cone "iPhoneOS16.5.sdk"
+                git -C "$SDK_REPO" checkout --quiet
+                mv "$SDK_REPO/iPhoneOS16.5.sdk" "$THEOS_DIR/sdks/"
+                rm -rf "$SDK_REPO"
+
+                mkdir -p "$HOME/.local/bin"
+                ARCH="$(uname -m)"
+                if [[ "$ARCH" == "arm64" ]]; then
+                  LDID_ASSET="ldid_macosx_arm64"
+                else
+                  LDID_ASSET="ldid_macosx_x86_64"
+                fi
+                curl --fail --location --silent --show-error --retry 3 \
+                  -o "$HOME/.local/bin/ldid" \
+                  "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/${LDID_ASSET}"
+                chmod +x "$HOME/.local/bin/ldid"
+
+                echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
+                echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+            # Optional: dpkg-deb lets tools/package_variants.sh emit rootless and RootHide debs.
+            # Avoid failing on macos-15-intel Homebrew link/bottle issues.
+            - name: Install dpkg (optional)
+              shell: bash
+              run: |
+                if ! command -v dpkg-deb >/dev/null 2>&1; then
+                  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install dpkg || true
+                  if ! command -v dpkg-deb >/dev/null 2>&1; then
+                    HOMEBREW_NO_AUTO_UPDATE=1 brew link --overwrite dpkg || true
+                  fi
+                fi
+                command -v dpkg-deb && dpkg-deb --version | head -n1 || echo "warning: dpkg-deb unavailable; rootful deb + Lead.dylib will still be built"
 
             - name: Build packages
               shell: bash
-              run: make clean package FINALPACKAGE=1
+              run: |
+                set -euo pipefail
+                make clean package FINALPACKAGE=1
+                ls -la packages/
 
             - name: Upload packages
               uses: actions/upload-artifact@v4
               with:
                 name: lead-packages
+                if-no-files-found: error
                 path: |
                     packages/*.deb
                     packages/Lead.dylib

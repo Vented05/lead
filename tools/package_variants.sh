@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 
 STAGING=.theos/_
 [ -f "$STAGING/DEBIAN/control" ] || { echo "run make package first" >&2; exit 1; }
+command -v dpkg-deb >/dev/null 2>&1 || { echo ">>> dpkg-deb not found; skipping rootless/RootHide variants"; exit 0; }
 PACKAGE=$(awk -F': ' '/^Package:/{print $2}' "$STAGING/DEBIAN/control")
 VERSION=$(awk -F': ' '/^Version:/{print $2}' "$STAGING/DEBIAN/control")
 WORK=$(mktemp -d)
