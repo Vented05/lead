@@ -11,6 +11,7 @@ static NSString *const kHeaderId = @"LeadHeader";
 
 typedef NS_ENUM(NSInteger, LeadHomeSection) {
   LeadHomeSectionGhost = 0,
+  LeadHomeSectionPreview,
   LeadHomeSectionFeatures,
   LeadHomeSectionGeneral,
   LeadHomeSectionAbout,
@@ -67,6 +68,21 @@ static NSDictionary<NSString *, NSString *> *LeadLanguageNames(void) {
   // Already open (and actually on screen) — nothing to do.
   if ([root isKindOfClass:[LeadNavigationController class]] && root.view.window) return;
   LeadNavigationController *nav = [[LeadNavigationController alloc] initWithRootViewController:[Lead new]];
+  [root presentViewController:nav animated:YES completion:nil];
+}
+
++ (void)presentPreview {
+  UIViewController *root = LeadTopPresenter();
+  if (!root) return;
+  if ([root isKindOfClass:[LeadNavigationController class]] && root.view.window) {
+    UINavigationController *nav = (UINavigationController *)root;
+    if (![nav.topViewController isKindOfClass:[LeadPreviewViewController class]]) {
+      [nav pushViewController:[LeadPreviewViewController new] animated:YES];
+    }
+    return;
+  }
+  LeadNavigationController *nav = [[LeadNavigationController alloc] initWithRootViewController:[Lead new]];
+  [nav pushViewController:[LeadPreviewViewController new] animated:NO];
   [root presentViewController:nav animated:YES completion:nil];
 }
 
@@ -357,6 +373,7 @@ static NSDictionary<NSString *, NSString *> *LeadLanguageNames(void) {
   if (self.isSearching) return self.searchResults.count;
   switch (section) {
   case LeadHomeSectionGhost: return 1;
+  case LeadHomeSectionPreview: return 1;
   case LeadHomeSectionFeatures: return self.pages.count;
   case LeadHomeSectionGeneral: return LeadGeneralRowCount;
   case LeadHomeSectionAbout: return LeadAboutRowCount;
@@ -386,6 +403,12 @@ static NSDictionary<NSString *, NSString *> *LeadLanguageNames(void) {
   }
 
   LeadCell *cell = [tableView dequeueReusableCellWithIdentifier:kCellId forIndexPath:indexPath];
+  if (indexPath.section == LeadHomeSectionPreview) {
+    [cell configureTitle:LeadL(@"UI_PREVIEW_TITLE") subtitle:LeadL(@"UI_PREVIEW_SUBTITLE") symbol:@"eye"];
+    [cell showValue:nil chevron:YES];
+    [cell.tile setActive:YES animated:NO];
+    return cell;
+  }
   if (indexPath.section == LeadHomeSectionFeatures) {
     LeadPage *page = self.pages[indexPath.row];
     [cell configureTitle:LeadL(page.titleKey) subtitle:nil symbol:page.symbol];
@@ -486,7 +509,7 @@ static NSDictionary<NSString *, NSString *> *LeadLanguageNames(void) {
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-  if (self.isSearching || section == LeadHomeSectionGhost) return 8;
+  if (self.isSearching || section == LeadHomeSectionGhost || section == LeadHomeSectionPreview) return 8;
   return UITableViewAutomaticDimension;
 }
 
@@ -509,6 +532,9 @@ static NSDictionary<NSString *, NSString *> *LeadLanguageNames(void) {
   switch (indexPath.section) {
   case LeadHomeSectionGhost:
     [self openPage:self.ghostPage];
+    break;
+  case LeadHomeSectionPreview:
+    [self.navigationController pushViewController:[LeadPreviewViewController new] animated:YES];
     break;
   case LeadHomeSectionFeatures:
     [self openPage:self.pages[indexPath.row]];
@@ -761,6 +787,7 @@ static NSDictionary<NSString *, NSString *> *LeadLanguageNames(void) {
 #pragma mark - Actions
 
 - (void)closeTapped {
+  [LeadSwiftgramPreviewPill hide];
   [self dismissViewControllerAnimated:YES completion:nil];
 }
 

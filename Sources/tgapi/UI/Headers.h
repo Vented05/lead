@@ -9,6 +9,8 @@
 @interface Lead : UIViewController <UITableViewDataSource, UITableViewDelegate>
 // Presents the menu (in its own navigation controller) over the topmost screen.
 + (void)presentMenu;
+// Presents Lead directly on the Live Preview screen (used by the floating Preview pill).
++ (void)presentPreview;
 @end
 
 @interface TGLocalization : NSObject

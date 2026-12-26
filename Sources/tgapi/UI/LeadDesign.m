@@ -96,6 +96,42 @@ BOOL LeadNeedsRestart(void) {
   return sLeadNeedsRestart;
 }
 
+BOOL LeadIsSwiftgramClient(void) {
+  static BOOL confirmed = NO;
+  if (confirmed) return YES;
+
+  static BOOL checkedIdentity = NO;
+  static BOOL identityMatch = NO;
+  if (!checkedIdentity) {
+    checkedIdentity = YES;
+    NSBundle *bundle = [NSBundle mainBundle];
+    NSString *bundleId = bundle.bundleIdentifier.lowercaseString ?: @"";
+    NSString *displayName = [bundle.infoDictionary[@"CFBundleDisplayName"] isKindOfClass:[NSString class]]
+                                ? [bundle.infoDictionary[@"CFBundleDisplayName"] lowercaseString]
+                                : @"";
+    NSString *bundleName = [bundle.infoDictionary[@"CFBundleName"] isKindOfClass:[NSString class]]
+                               ? [bundle.infoDictionary[@"CFBundleName"] lowercaseString]
+                               : @"";
+    identityMatch = [bundleId containsString:@"swiftgram"] ||
+                    [displayName containsString:@"swiftgram"] ||
+                    [bundleName containsString:@"swiftgram"];
+  }
+  if (identityMatch) {
+    confirmed = YES;
+    return YES;
+  }
+
+  // Fallback for re-signed Swiftgram IPAs with a custom bundle id / app name:
+  // SGSimpleSettings registers both keys at launch.
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  if ([defaults objectForKey:@"chatListLines"] != nil &&
+      [defaults objectForKey:@"allChatsTitleLengthOverride"] != nil) {
+    confirmed = YES;
+    return YES;
+  }
+  return NO;
+}
+
 void LeadRestartTelegram(void) {
   [[UIApplication sharedApplication] performSelector:@selector(suspend)];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{

@@ -1540,7 +1540,22 @@ class TLParser: NSObject {
         return modified
     }
 
+    private static var isSwiftgramClient: Bool {
+        let bundle = Bundle.main
+        let id = bundle.bundleIdentifier?.lowercased() ?? ""
+        let display = (bundle.infoDictionary?["CFBundleDisplayName"] as? String)?.lowercased() ?? ""
+        let name = (bundle.infoDictionary?["CFBundleName"] as? String)?.lowercased() ?? ""
+        if id.contains("swiftgram") || display.contains("swiftgram") || name.contains("swiftgram") {
+            return true
+        }
+        let defaults = UserDefaults.standard
+        return defaults.object(forKey: "chatListLines") != nil &&
+               defaults.object(forKey: "allChatsTitleLengthOverride") != nil
+    }
+
     private static var isHideStories: Bool {
+        // Avoid fighting Swiftgram's own Hide Stories setting.
+        if isSwiftgramClient { return false }
         return UserDefaults.standard.bool(forKey: "LeadHideStories")
     }
 

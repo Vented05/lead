@@ -723,6 +723,17 @@ NSArray<LeadPage *> *LeadFeaturePages(void) {
     LeadApplySensitiveContent(on, host);
   };
 
+  BOOL isSwiftgram = LeadIsSwiftgramClient();
+
+  NSMutableArray<LeadRow *> *storyRows = [NSMutableArray arrayWithObjects:
+      [LeadRow toggle:kSaveDeletedStories title:@"UI_SAVE_DELETED_STORIES_TITLE" subtitle:@"UI_SAVE_DELETED_STORIES_SUBTITLE" symbol:@"rectangle.stack"],
+      [LeadRow toggle:kDownloadStories title:@"UI_UNLOCK_STORIES_TITLE" subtitle:@"UI_UNLOCK_STORIES_SUBTITLE" symbol:@"lock.open"],
+      nil];
+  // Swiftgram already provides its own Hide Stories toggle.
+  if (!isSwiftgram) {
+    [storyRows addObject:[LeadRow toggle:kHideStories title:@"UI_HIDE_STORIES_TITLE" subtitle:@"UI_HIDE_STORIES_SUBTITLE" symbol:@"circle.dashed"]];
+  }
+
   LeadPage *content = [LeadPage new];
   content.titleKey = @"UI_PAGE_CONTENT";
   content.symbol = @"lock.open";
@@ -734,11 +745,7 @@ NSArray<LeadPage *> *LeadFeaturePages(void) {
       sensitive,
       [LeadRow toggle:kHideProxyPromo title:@"UI_HIDE_PROXY_PROMO_TITLE" subtitle:@"UI_HIDE_PROXY_PROMO_SUBTITLE" symbol:@"network"],
     ]],
-    [LeadSection title:nil rows:@[
-      [LeadRow toggle:kSaveDeletedStories title:@"UI_SAVE_DELETED_STORIES_TITLE" subtitle:@"UI_SAVE_DELETED_STORIES_SUBTITLE" symbol:@"rectangle.stack"],
-      [LeadRow toggle:kDownloadStories title:@"UI_UNLOCK_STORIES_TITLE" subtitle:@"UI_UNLOCK_STORIES_SUBTITLE" symbol:@"lock.open"],
-      [LeadRow toggle:kHideStories title:@"UI_HIDE_STORIES_TITLE" subtitle:@"UI_HIDE_STORIES_SUBTITLE" symbol:@"circle.dashed"],
-    ]],
+    [LeadSection title:nil rows:storyRows],
     diagnostics,
   ];
 
@@ -813,19 +820,27 @@ NSArray<LeadPage *> *LeadFeaturePages(void) {
     return [[NSUserDefaults standardUserDefaults] stringForKey:kFakeDeviceName] ?: LeadL(@"UI_NOT_SET");
   };
 
-  LeadPage *extras = [LeadPage new];
-  extras.titleKey = @"UI_PAGE_EXTRAS";
-  extras.symbol = @"sparkles";
-  extras.sections = @[
+  NSMutableArray<LeadSection *> *extraSections = [NSMutableArray arrayWithObject:
     [LeadSection title:nil rows:@[
       [LeadRow toggle:kVisualStarsEnabled title:@"UI_STARS_TITLE" subtitle:@"UI_STARS_SUBTITLE" symbol:@"star"],
       starsAmount,
-    ]],
-    [LeadSection title:nil rows:@[
+    ]]];
+  // Swiftgram already displays Profile ID and Registration Date natively.
+  if (!isSwiftgram) {
+    [extraSections addObject:[LeadSection title:nil rows:@[
       [LeadRow toggle:kShowPeerInfo title:@"UI_PEER_INFO_TITLE" subtitle:@"UI_PEER_INFO_SUBTITLE" symbol:@"number.circle"],
-    ]],
-    [LeadSection title:nil rows:@[ fakeDevice, deviceName ]],
-  ];
+    ]]];
+  }
+  [extraSections addObject:[LeadSection title:nil rows:@[ fakeDevice, deviceName ]]];
 
+  LeadPage *extras = [LeadPage new];
+  extras.titleKey = @"UI_PAGE_EXTRAS";
+  extras.symbol = @"sparkles";
+  extras.sections = extraSections;
+
+  // Swiftgram provides its own Call Confirmation toggle; hide Lead's duplicate page.
+  if (isSwiftgram) {
+    return @[ messages, content, media, location, extras ];
+  }
   return @[ messages, content, media, calls, location, extras ];
 }

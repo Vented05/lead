@@ -25,6 +25,8 @@ void LeadSetBool(NSString *key, BOOL value);
 void LeadNotifySettingsChanged(void);
 BOOL LeadNeedsRestart(void);
 void LeadRestartTelegram(void);
+// YES when running inside Swiftgram (even if re-signed with a different bundle id).
+BOOL LeadIsSwiftgramClient(void);
 // Telegram's main window. -[UIApplication keyWindow] can be nil (after a system
 // sheet, a call, the keyboard) and Telegram never makes a window key again.
 UIWindow *LeadMainWindow(void);

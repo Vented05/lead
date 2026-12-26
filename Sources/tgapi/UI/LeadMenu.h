@@ -96,6 +96,9 @@ NSString *LeadDiagSignLine(void);
 double LeadTweakUptime(void);
 // Lead in the notification service extension's binary: 1 yes, 0 no, -1 no such extension.
 NSInteger LeadExtensionInjected(void);
+// Defined in UIHooks.xm: Swiftgram Settings navigation helpers.
+BOOL LeadIsCurrentlyInSwiftgramSettings(void);
+BOOL LeadTryOpenSwiftgramSettingsRow(void);
 #ifdef __cplusplus
 }
 #endif
@@ -133,6 +136,17 @@ NSInteger LeadExtensionInjected(void);
 
 // Chats excluded from Anti-Revoke: channel ids, or "g…"/"u…" for basic groups / private chats.
 @interface LeadAntiRevokeExclusionsViewController : UITableViewController
+@end
+
+// Live UI preview for Lead + Swiftgram toggles, with jump-back to Swiftgram Settings.
+@interface LeadPreviewViewController : UIViewController
+@end
+
+// Draggable pass-through pill shown over Swiftgram Settings while jumping back and forth.
+@interface LeadSwiftgramPreviewPill : NSObject
++ (void)show;
++ (void)hide;
++ (void)setTemporarilyHidden:(BOOL)hidden;
 @end
 BOOL LeadIsAntiRevokeExcluded(NSString *channelId);
 void LeadSetAntiRevokeExcluded(NSString *channelId, BOOL excluded, NSString *name);

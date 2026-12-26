@@ -716,6 +716,117 @@ void showUI() {
 // We identify it by checking the parent node class + label.
 // ============================================================
 
+// Weak handles for jumping straight into Swiftgram Settings on first tap.
+static __weak ASDisplayNode *sLeadSwiftgramAreaNode = nil;
+static __weak ASDisplayNode *sLeadSwiftgramRowNode = nil;
+
+static BOOL LeadIsSwiftgramSettingsRowLabel(NSString *label) {
+    NSString *trimmed = [[label stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
+    if (trimmed.length == 0) return NO;
+    if ([trimmed isEqualToString:@"swiftgram"] || [trimmed isEqualToString:@"swiftgram settings"]) {
+        return YES;
+    }
+    if ([trimmed hasPrefix:@"swiftgram"] &&
+        ![trimmed containsString:@"pro"] &&
+        ![trimmed containsString:@"support"] &&
+        ![trimmed containsString:@"channel"] &&
+        ![trimmed containsString:@"faq"] &&
+        ![trimmed containsString:@"backup"] &&
+        ![trimmed containsString:@"update"] &&
+        ![trimmed containsString:@"version"] &&
+        ![trimmed containsString:@"telegram"] &&
+        trimmed.length <= 28) {
+        return YES;
+    }
+    return NO;
+}
+
+static BOOL LeadActivateNodeFallback(ASDisplayNode *node) {
+    if (!node) return NO;
+    SEL actSel = @selector(accessibilityActivate);
+    if ([node respondsToSelector:actSel]) {
+        @try {
+            if (((BOOL (*)(id, SEL))objc_msgSend)(node, actSel)) return YES;
+        } @catch (NSException *e) {}
+    }
+    Class controlNodeClass = objc_getClass("ASControlNode");
+    if (controlNodeClass && [node isKindOfClass:controlNodeClass]) {
+        @try {
+            [(id)node sendActionsForControlEvents:(1 << 4) withEvent:nil];
+            return YES;
+        } @catch (NSException *e) {}
+    }
+    UIView *view = nil;
+    @try { view = node.view; } @catch (NSException *e) {}
+    if ([view isKindOfClass:[UIControl class]]) {
+        [(UIControl *)view sendActionsForControlEvents:UIControlEventTouchUpInside];
+        return YES;
+    }
+    if (view && [view respondsToSelector:actSel]) {
+        @try {
+            if ([view accessibilityActivate]) return YES;
+        } @catch (NSException *e) {}
+    }
+    return NO;
+}
+
+static BOOL LeadControllerLooksLikeSwiftgramSettings(UIViewController *vc, NSInteger depth) {
+    if (!vc || depth > 8) return NO;
+    NSString *title = vc.title ?: vc.navigationItem.title ?: @"";
+    if ([[title stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString isEqualToString:@"swiftgram"]) {
+        return YES;
+    }
+    if ([vc isKindOfClass:[UINavigationController class]]) {
+        return LeadControllerLooksLikeSwiftgramSettings(((UINavigationController *)vc).topViewController, depth + 1);
+    }
+    if ([vc isKindOfClass:[UITabBarController class]]) {
+        return LeadControllerLooksLikeSwiftgramSettings(((UITabBarController *)vc).selectedViewController, depth + 1);
+    }
+    for (UIViewController *child in vc.childViewControllers) {
+        if (LeadControllerLooksLikeSwiftgramSettings(child, depth + 1)) return YES;
+    }
+    // Display.NavigationController keeps its controllers as childViewControllers,
+    // and its topViewController selector may also expose the active screen.
+    SEL topSel = @selector(topViewController);
+    if ([vc respondsToSelector:topSel]) {
+        @try {
+            id top = ((id (*)(id, SEL))objc_msgSend)(vc, topSel);
+            if ([top isKindOfClass:[UIViewController class]] && top != vc) {
+                if (LeadControllerLooksLikeSwiftgramSettings(top, depth + 1)) return YES;
+            }
+        } @catch (NSException *e) {}
+    }
+    return NO;
+}
+
+BOOL LeadIsCurrentlyInSwiftgramSettings(void) {
+    UIWindow *window = LeadMainWindow();
+    if (!window) return NO;
+    UIViewController *root = window.rootViewController;
+    while (root.presentedViewController &&
+           ![root.presentedViewController isKindOfClass:[LeadNavigationController class]] &&
+           !root.presentedViewController.isBeingDismissed) {
+        root = root.presentedViewController;
+    }
+    return LeadControllerLooksLikeSwiftgramSettings(root, 0);
+}
+
+BOOL LeadTryOpenSwiftgramSettingsRow(void) {
+    if (LeadIsCurrentlyInSwiftgramSettings()) return YES;
+    ASDisplayNode *areaNode = sLeadSwiftgramAreaNode;
+    ASDisplayNode *rowNode = sLeadSwiftgramRowNode;
+    UIView *rowView = nil;
+    @try { rowView = rowNode.view; } @catch (NSException *e) {}
+    if (!rowView || !rowView.window) {
+        rowView = nil;
+        @try { rowView = areaNode.view; } @catch (NSException *e) {}
+        if (!rowView || !rowView.window) return NO;
+    }
+    if (LeadActivateNodeFallback(areaNode)) return YES;
+    if (LeadActivateNodeFallback(rowNode)) return YES;
+    return NO;
+}
+
 %hook ASDisplayNode
 
 %property (nonatomic, strong) UILongPressGestureRecognizer *leadLongPressGesture;
@@ -732,6 +843,12 @@ void showUI() {
     ASDisplayNode *parent = [self supernode];
     if (!parent) return;
     if (![NSStringFromClass([parent class]) containsString:@"DisclosureItemNode"]) return;
+
+    // Capture Swiftgram's own Settings row for the Live Preview jump button.
+    if (LeadIsSwiftgramClient() && LeadIsSwiftgramSettingsRowLabel(label)) {
+        sLeadSwiftgramAreaNode = self;
+        sLeadSwiftgramRowNode = parent;
+    }
 
     NSString *lower = [label lowercaseString];
     BOOL isSupportRow = NO;
@@ -1675,7 +1792,7 @@ static void LeadInstallPeerInfoItem(UIViewController *controller) {
             [items addObject:item];
         }
         long long peerId = LeadPeerIdFromObject(controller);
-        BOOL show = [[NSUserDefaults standardUserDefaults] boolForKey:kShowPeerInfo] && peerId != 0 &&
+        BOOL show = !LeadIsSwiftgramClient() && [[NSUserDefaults standardUserDefaults] boolForKey:kShowPeerInfo] && peerId != 0 &&
                     !LeadIsSettingsOrMyProfileObject(controller) && !LeadIsCurrentUserPeer(peerId);
         if (!show) {
             if (existing) {
@@ -1773,7 +1890,7 @@ static void LeadInstallProfileItems(UIViewController *controller) {
 - (void)sendActionsForControlEvents:(NSUInteger)controlEvents withEvent:(UIEvent *)event {
     if (controlEvents == (1 << 4)) { // ASControlNodeEventTouchUpInside
         NSString *label = [(id)self accessibilityLabel];
-        if (label && label.length > 0 && [[NSUserDefaults standardUserDefaults] boolForKey:kConfirmCalls]) {
+        if (label && label.length > 0 && !LeadIsSwiftgramClient() && [[NSUserDefaults standardUserDefaults] boolForKey:kConfirmCalls]) {
             NSString *lower = [label lowercaseString];
             
             // Fallback EN/RU labels plus whatever the active Telegram language
