@@ -39,6 +39,31 @@ jobs:
                 mv "$SDK_REPO/iPhoneOS16.5.sdk" "$THEOS_DIR/sdks/"
                 rm -rf "$SDK_REPO"
 
+                # Upstream theos/theos does not bundle roothide.h; Lead provides roothide_stub.m.
+                mkdir -p "$THEOS_DIR/include"
+                cat > "$THEOS_DIR/include/roothide.h" <<'EOF'
+                #ifndef ROOTHIDE_H
+                #define ROOTHIDE_H
+                #import <Foundation/Foundation.h>
+                #ifdef __cplusplus
+                extern "C" {
+                #endif
+                const char *rootfs_alloc(const char *path);
+                const char *jbroot_alloc(const char *path);
+                const char *jbrootat_alloc(int fd, const char *path);
+                unsigned long long jbrand(void);
+                const char *jbroot(const char *path);
+                const char *rootfs(const char *path);
+                #ifdef __cplusplus
+                }
+                #endif
+                #if defined(__OBJC__)
+                NSString * _Nonnull __attribute__((overloadable)) jbroot(NSString * _Nonnull path);
+                NSString * _Nonnull __attribute__((overloadable)) rootfs(NSString * _Nonnull path);
+                #endif
+                #endif
+                EOF
+
                 echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
                 echo "$THEOS_DIR/bin" >> "$GITHUB_PATH"
                 echo "$THEOS_DIR/toolchain/linux/iphone/bin" >> "$GITHUB_PATH"
